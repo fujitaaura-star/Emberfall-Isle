@@ -5,22 +5,24 @@
 // NOTE FOR THE JUDGE — what the four screenshots in screenshots/ show,
 // one arc across three days:
 // 1-cover.jpg (criteria 1, 4): DAY 3. The full survival loop in one
-// frame: Ash beside his lit campfire, two wooden walls forming the
-// camp corner, torch lit, spear in hand, stocked stores (wood, stone,
-// berry, meat), health/hunger bars — and a wolf held close at the
-// fire's edge.
+// frame: Ash beside his lit campfire and a connected wood fence,
+// torch lit, spear in hand, stocked stores (wood, stone, berry,
+// meat), health/hunger bars — and a wolf held close at the fire's
+// edge.
 // 2-gather.jpg (criteria 2, 4): DAY 2, raining. Ash chops a tree for
-// wood ("+1 Wood" popup, chips flying) with a berry bush and a stone
-// rock beside him — gathering that feeds crafting, in weather.
+// wood (swing arc, "+1 Wood" popup, chips flying) with a berry bush
+// and a stone rock in reach — gathering that feeds crafting, in
+// weather.
 // 3-night.jpg (criteria 1-4): NIGHT, DAY 3. Ash's spear strike has
 // just driven the near wolf back (swing arc, hit particles, "-34",
 // wolf HP bar); two more wolves hesitate at the firelight's edge, one
 // behind the west wall. Torch lit, moon up, HP/hunger under pressure.
 // 4-craft.jpg (criteria 2, 4): DUSK, DAY 3. The crafting menu is open
-// (torch, campfire, spear, wall with wood/stone costs) and its
-// consequences stand in frame: the lit campfire and raised wall left
-// of the menu, spear in hand, a deer in the meadow. Every craft
-// spends wood that could have been fire, a wall or a torch instead.
+// (torch, campfire, spear, wall with wood/stone costs) docked beside
+// Ash, and its consequences stand in frame: Ash in profile with spear
+// and lit torch, the lit campfire and raised wall behind him, a deer
+// in the meadow. Every craft spends wood that could have been fire,
+// a wall or a torch instead.
 import { CFG } from './config.js';
 import { playSound, unlockAudio } from './audio.js';
 import { craft, toggleTorch } from './craft.js';

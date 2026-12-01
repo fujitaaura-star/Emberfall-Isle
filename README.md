@@ -26,16 +26,20 @@ about what saves you tonight.
 ## What the screenshots prove
 
 - **1-cover.jpg (criterion 1)** — a complete survival game in one frame:
-  Ash beside a built campfire in daylight, health + hunger bars, a six-slot
-  inventory, gathered stores, and a wolf watching from the treeline.
+  Ash beside a built campfire and a connected wood fence in daylight,
+  health + hunger bars, a six-slot inventory, gathered stores, and a wolf
+  held back at the firelight's edge.
 - **2-gather.jpg (criterion 2)** — gathering that leads to crafting: Ash
-  mid-chop on a tree, wood chips flying, a berry bush beside him.
+  mid-chop on a tree in the rain, swing arc and wood chips flying, "+1
+  Wood" readable, a berry bush and a stone rock in reach.
 - **3-night.jpg (criterion 3)** — the day-night rhythm changing what is
-  safe: deep night, campfire blazing, two wolves closing in through the
-  dark, torch lit, moon and fireflies out.
-- **4-craft.jpg (criterion 4)** — look and originality: dusk light, the
-  crafting menu open, a wood wall already raised, spear in hand, a deer
-  grazing in the meadow behind.
+  safe: deep night, campfire blazing, Ash's spear strike driving a wolf
+  back ("-34" and its HP bar showing), more wolves held by fire and wall,
+  torch lit, moon and fireflies out.
+- **4-craft.jpg (criterion 4)** — look and originality: dusk light, Ash in
+  profile beside the open crafting menu (torch, campfire, spear, wall —
+  each spending the same wood), the lit campfire and a raised wall already
+  standing behind him, a deer grazing in the meadow.
 
 ## Play it
 

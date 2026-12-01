@@ -67,8 +67,8 @@ function parkDeer(state, keep) {
   const p = state.player;
   state.deer.forEach((d, i) => {
     if (d === keep) return;
-    d.x = p.x - 300 + ((i * 211) % 700);
-    d.y = p.y - 450 - (i % 3) * 55;
+    d.x = p.x - 420 + ((i * 211) % 840);
+    d.y = p.y - 640 - (i % 3) * 70;
     d.dir = i * 1.37;
     d.fleeing = false;
   });
@@ -113,9 +113,9 @@ export function setupShot(state, name) {
     // beside Ash, two wooden walls forming the camp corner, torch lit,
     // spear in hand, stores stocked, a wolf held close at the fire's
     // edge and a deer grazing by the lake.
-    state.shotCaption = 'DAY 3 — camp built: fire, walls, torch + spear; a wolf waits beyond';
+    state.shotCaption = 'DAY 3 — camp built: fire, fence, torch + spear; wolf held by firelight';
     setClock(state, 2 * DL + 42);
-    give(state, 28, 12, 7, 3);
+    give(state, 34, 12, 7, 3);
     movePlayerNear(state, CFG.worldW / 2, CFG.worldH / 2);
     p.facing = -Math.PI / 2;
     craft(state, 'campfire');
@@ -126,27 +126,30 @@ export function setupShot(state, name) {
     p.facing = -0.2;
     craft(state, 'torch');
     craft(state, 'spear');
-    // A fence line north of the camp plus a west wall: a built corner
-    // the wolf prowls outside of.
+    // One connected fence line north of the camp (walls spaced to
+    // touch, so the barrier reads as a fence, not loose crates) plus a
+    // west wall: a built corner the wolf prowls outside of.
     buildWallAt(state, p.x - 150, p.y - 70);
-    buildWallAt(state, p.x - 35, p.y - 150);
-    buildWallAt(state, p.x + 45, p.y - 150);
-    // Keep only the campfire floater: the craft floaters over Ash would
-    // stack on one spot and garble; the log tells the rest.
-    state.floaters = state.floaters.filter((f) => f.text === 'Campfire built!');
+    buildWallAt(state, p.x - 80, p.y - 145);
+    buildWallAt(state, p.x - 55, p.y - 145);
+    buildWallAt(state, p.x - 30, p.y - 145);
+    buildWallAt(state, p.x - 5, p.y - 145);
+    // No floaters: the craft texts would stack over the camp and
+    // garble; the log and the caption tell the story.
+    state.floaters = [];
     p.hp = 92;
     p.hunger = 74;
     // Third-person camera looks north from behind Ash: everything in
     // frame sits north of him (smaller y), within ~260 of his
     // east-west line. The wolf is close and large, held back by the
     // firelight (hesitating, as the fire mechanic makes it).
-    spawnWolf(state, p.x + 200, p.y - 80);
+    spawnWolf(state, p.x + 150, p.y - 95);
     const wolf = state.wolves[state.wolves.length - 1];
     facePlayer(wolf, p);
     wolf.hesitating = true;
     const deer = state.deer[0];
-    deer.x = p.x - 250;
-    deer.y = p.y - 150;
+    deer.x = p.x - 215;
+    deer.y = p.y - 120;
     deer.dir = Math.PI;
     deer.fleeing = false;
     parkDeer(state, deer);
@@ -159,25 +162,39 @@ export function setupShot(state, name) {
   } else if (name === 'gather') {
     // Day 2, rain: mid-chop at a tree ("+1 Wood", chips flying), a
     // berry bush and a stone rock in frame, stores already started.
-    state.shotCaption = 'DAY 2 — chopping wood in the rain; berries + stone beside him';
+    state.shotCaption = 'DAY 2 — chopping wood in the rain; berries + stone in reach';
     setClock(state, DL + 30);
     state.rain = 1;
     give(state, 1, 2, 3, 0);
     const tree = nearestTree(state);
-    movePlayerNear(state, tree.x - 52, tree.y + 8);
-    p.facing = 0;
+    movePlayerNear(state, tree.x - 40, tree.y + 14);
+    p.facing = Math.atan2(tree.y - p.y, tree.x - p.x);
     gatherSwing(state);
     gatherSwing(state);
+    // Show the chop mid-swing (the game's own swing arc toward the
+    // trunk) and slide the "+1 Wood" floater off the foliage onto the
+    // grass beside Ash, so the pickup reads at a glance.
+    p.swing = 0.28;
+    // One "+1 Wood" only: two swings stacked two texts on the tree.
+    state.floaters = state.floaters.slice(-1);
+    const woodFloater = state.floaters[state.floaters.length - 1];
+    if (woodFloater) {
+      woodFloater.x = tree.x - 58;
+      woodFloater.y = tree.y - 34;
+    }
+    addParticles(state, tree.x - 6, tree.y - 16, 10, '#c98f4e', 120);
+    p.hp = 88;
+    p.hunger = 71;
     const bush = state.bushes[0];
-    bush.x = p.x + 122;
-    bush.y = p.y - 48;
+    bush.x = p.x + 95;
+    bush.y = p.y + 55;
     bush.berries = 3;
     const rock = state.rocks[0];
-    rock.x = p.x - 155;
-    rock.y = p.y - 62;
+    rock.x = p.x - 120;
+    rock.y = p.y - 30;
     const deer = state.deer[0];
-    deer.x = p.x + 255;
-    deer.y = p.y - 215;
+    deer.x = p.x + 230;
+    deer.y = p.y - 170;
     deer.dir = Math.PI / 2;
     deer.fleeing = false;
     parkDeer(state, deer);
@@ -208,10 +225,14 @@ export function setupShot(state, name) {
     // Near wolf inside spear range, east: face it and strike through
     // the game's own attack, so the frame shows a real hit with the
     // swing arc sweeping toward the wolf.
-    spawnWolf(state, p.x + 80, p.y - 22);
+    spawnWolf(state, p.x + 58, p.y - 18);
     const struck = state.wolves[state.wolves.length - 1];
     p.facing = Math.atan2(struck.y - p.y, struck.x - p.x);
     playerAttack(state);
+    // Keep the "-34" damage text close over the struck wolf instead of
+    // drifting up toward the wall behind it.
+    const dmgFloater = state.floaters[state.floaters.length - 1];
+    if (dmgFloater) dmgFloater.y += 20;
     facePlayer(struck, p);
     struck.bob = 0.4;
     addParticles(state, struck.x, struck.y - 12, 8, '#ffd27a', 95);
@@ -222,7 +243,7 @@ export function setupShot(state, name) {
     const held = state.wolves[state.wolves.length - 1];
     facePlayer(held, p);
     held.hesitating = true;
-    spawnWolf(state, p.x + 260, p.y - 225);
+    spawnWolf(state, p.x + 215, p.y - 185);
     const circling = state.wolves[state.wolves.length - 1];
     facePlayer(circling, p);
     circling.hesitating = true;
@@ -241,7 +262,7 @@ export function setupShot(state, name) {
     // the consequences already standing in frame — campfire lit and a
     // wall raised to the left of the menu, spear in hand, a deer in
     // the meadow behind.
-    state.shotCaption = 'DUSK, DAY 3 — crafting: torch, campfire, spear, wall; camp behind';
+    state.shotCaption = 'DUSK, DAY 3 — crafting beside the lit camp: spend wood on what saves you';
     setClock(state, 2 * DL + CFG.daySeconds - 8);
     give(state, 20, 10, 6, 2);
     movePlayerNear(state, CFG.worldW / 2, CFG.worldH / 2);
@@ -258,10 +279,17 @@ export function setupShot(state, name) {
       fire.y = p.y - 92;
     }
     state.floaters = [];
+    // Face mostly east so Ash reads in profile beside the panel, spear
+    // and lit torch visible, instead of a back turned to the camera.
+    p.facing = -0.35;
     state.craftOpen = true;
+    p.hp = 84;
+    p.hunger = 66;
+    // Deer in the north-west meadow: visible beside Ash and the camp,
+    // clear of the right-docked crafting panel.
     const deer = state.deer[1] || state.deer[0];
-    deer.x = p.x + 260;
-    deer.y = p.y - 180;
+    deer.x = p.x - 320;
+    deer.y = p.y - 210;
     deer.dir = Math.PI / 2;
     deer.fleeing = false;
     parkDeer(state, deer);

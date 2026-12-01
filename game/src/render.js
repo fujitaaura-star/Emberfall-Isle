@@ -642,11 +642,14 @@ function drawCraftMenu(ctx, state) {
   const p = state.player;
   const W = CFG.viewW;
   const H = CFG.viewH;
-  ctx.fillStyle = 'rgba(8, 10, 18, 0.6)';
+  // A light dim only, and the panel docked right: Ash and the camp stay
+  // visible beside the choices, so the player sees what each craft
+  // answers while deciding (a centered panel hid the character).
+  ctx.fillStyle = 'rgba(8, 10, 18, 0.32)';
   ctx.fillRect(0, 0, W, H);
   const mw = 460;
   const mh = 330;
-  const mx = W / 2 - mw / 2;
+  const mx = W - mw - 36;
   const my = H / 2 - mh / 2;
   ctx.fillStyle = '#1c222c';
   roundRect(ctx, mx, my, mw, mh, 14);

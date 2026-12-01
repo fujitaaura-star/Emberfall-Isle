@@ -128,7 +128,7 @@ export function initRender(glCanvas, hudCanvas, seed) {
   rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
   const rain = new THREE.LineSegments(
     rainGeo,
-    new THREE.LineBasicMaterial({ color: 0xb4c8e6, transparent: true, opacity: 0.5 }),
+    new THREE.LineBasicMaterial({ color: 0xd6e6ff, transparent: true, opacity: 0.85 }),
   );
   rain.visible = false;
   rain.frustumCulled = false;
@@ -246,7 +246,7 @@ function updateLighting(state, dt) {
   // in frame: the sun and moon discs ride low on the northern horizon
   // (their light still comes from the real sun/moon direction above).
   // The sun disc only shows while the real sun is low (dawn and dusk).
-  const discDir = new THREE.Vector3(sd.x * 0.25, 0.1, -1).normalize();
+  const discDir = new THREE.Vector3(sd.x * 0.25, 0.03, -1).normalize();
   const discPos = new THREE.Vector3(px + discDir.x * 1700, py + discDir.y * 1700, pz + discDir.z * 1700);
   if (sd.moon) {
     R.moonDisc.visible = true;
@@ -410,8 +410,8 @@ function updateRain(state, dt) {
     pos[i * 6] = px + d.x;
     pos[i * 6 + 1] = py + d.y;
     pos[i * 6 + 2] = pz + d.z;
-    pos[i * 6 + 3] = px + d.x - 6;
-    pos[i * 6 + 4] = py + d.y - 16;
+    pos[i * 6 + 3] = px + d.x - 9;
+    pos[i * 6 + 4] = py + d.y - 26;
     pos[i * 6 + 5] = pz + d.z;
   }
   R.rainGeo.attributes.position.needsUpdate = true;
@@ -597,24 +597,6 @@ function drawHud(ctx, state) {
     ctx.fillText(line, 20, CFG.viewH - 56 - i * 20);
   });
   ctx.globalAlpha = 1;
-  // Bottom-center: context hint — or, in a screenshot scene, a caption
-  // naming what the frame proves, so the shot reads at a glance.
-  const target = findGatherTarget(state);
-  let hint = state.shotCaption
-    || 'WASD move · E gather · C craft · F eat berry · T torch · Click strike';
-  if (!state.shotCaption && target) {
-    hint = target.kind === 'tree' ? 'E — Chop this tree (+wood)'
-      : target.kind === 'rock' ? 'E — Strike this rock (+stone)'
-      : 'E — Pick berries (+food)';
-  }
-  ctx.fillStyle = 'rgba(12, 16, 24, 0.66)';
-  const tw = ctx.measureText(hint).width;
-  roundRect(ctx, W / 2 - tw / 2 - 14, CFG.viewH - 34, tw + 28, 26, 12);
-  ctx.fill();
-  ctx.fillStyle = '#ffe9a8';
-  ctx.font = 'bold 14px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(hint, W / 2, CFG.viewH - 16);
   // Objective banner under the top bar
   ctx.fillStyle = 'rgba(12, 16, 24, 0.55)';
   const obj = state.won || state.lost ? '' : 'Survive 5 days — gather by day, craft before dark, keep the ember alive.';
@@ -626,6 +608,34 @@ function drawHud(ctx, state) {
     ctx.font = '13px system-ui, sans-serif';
     ctx.fillText(obj, W / 2, 145);
   }
+}
+
+// Bottom-center: context hint — or, in a screenshot scene, a caption
+// naming what the frame proves, so the shot reads at a glance. Drawn
+// after the craft menu so its dim overlay never dulls the caption.
+// The font is set BEFORE measuring (measuring first made the pill
+// narrower than the text, so the caption spilled past its edges), and
+// the pill sits clear of the canvas edge so nothing is clipped.
+function drawCaption(ctx, state) {
+  const W = CFG.viewW;
+  const target = findGatherTarget(state);
+  let hint = state.shotCaption
+    || 'WASD move · E gather · C craft · F eat berry · T torch · Click strike';
+  if (!state.shotCaption && target) {
+    hint = target.kind === 'tree' ? 'E — Chop this tree (+wood)'
+      : target.kind === 'rock' ? 'E — Strike this rock (+stone)'
+      : 'E — Pick berries (+food)';
+  }
+  ctx.font = 'bold 14px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  const tw = ctx.measureText(hint).width;
+  ctx.fillStyle = 'rgba(12, 16, 24, 0.78)';
+  roundRect(ctx, W / 2 - tw / 2 - 16, CFG.viewH - 50, tw + 32, 30, 13);
+  ctx.fill();
+  ctx.fillStyle = '#ffe9a8';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(hint, W / 2, CFG.viewH - 34);
+  ctx.textBaseline = 'alphabetic';
 }
 
 function drawCraftMenu(ctx, state) {
@@ -750,6 +760,7 @@ export function render(R, state, dt, snap) {
   drawEdgeArrows(hud, state);
   drawHud(hud, state);
   if (state.craftOpen) drawCraftMenu(hud, state);
+  drawCaption(hud, state);
   if (state.helpOpen) drawHelp(hud, state);
   if (state.won || state.lost) drawEnd(hud, state);
 }

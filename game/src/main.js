@@ -24,7 +24,7 @@ import { tickClock, tickWeather } from './daynight.js';
 import { gatherSwing, tickBushes, tickShakes } from './gather.js';
 import { attachInput, createInput, endFrame, wasPressed } from './input.js';
 import { eatBerry, eatMeat, movePlayer, survivalTick } from './player.js';
-import { render } from './render.js';
+import { initRender, render, screenToWorld } from './render.js';
 import { SHOT_NAMES, setupShot } from './shots.js';
 import { addFloater, createWorld, isNight, say } from './world.js';
 
@@ -32,22 +32,24 @@ const params = new URLSearchParams(window.location.search);
 const shotName = params.get('shot');
 const seed = Number(params.get('seed') || '7') || 7;
 
-const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d');
-canvas.width = CFG.viewW;
-canvas.height = CFG.viewH;
-
+const glCanvas = document.getElementById('game');
+const hudCanvas = document.getElementById('hud');
 const state = createWorld(seed);
+const R = initRender(glCanvas, hudCanvas, state.seed);
 const input = createInput();
-attachInput(input, canvas);
+attachInput(input, glCanvas);
 
 if (shotName && SHOT_NAMES.includes(shotName)) {
-  // One deterministic frame for the screenshot pipeline.
+  // One deterministic frame for the screenshot pipeline. Rendered twice
+  // so shadow maps settle, then the ready flag tells the pipeline the
+  // frame is complete.
   setupShot(state, shotName);
   state.time += 0.35;
   tickFloatersAndParticles(state, 0.35);
-  render(ctx, state);
+  render(R, state, 0, true);
+  render(R, state, 0, true);
   document.title = 'Emberfall Isle — shot ' + shotName;
+  window.__shotReady = true;
 } else {
   let last = performance.now();
   let wasNight = isNight(state);
@@ -57,7 +59,7 @@ if (shotName && SHOT_NAMES.includes(shotName)) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     step(dt);
-    render(ctx, state);
+    render(R, state, dt, false);
     requestAnimationFrame(frame);
   }
   function step(dt) {
@@ -76,11 +78,11 @@ if (shotName && SHOT_NAMES.includes(shotName)) {
       return;
     }
     const p = state.player;
-    // Camera follows the mouse for aiming; the attack goes where clicked.
-    const camX = Math.max(0, Math.min(CFG.worldW - CFG.viewW, p.x - CFG.viewW / 2));
-    const camY = Math.max(0, Math.min(CFG.worldH - CFG.viewH, p.y - CFG.viewH / 2));
-    input.mouse.worldX = input.mouse.x + camX;
-    input.mouse.worldY = input.mouse.y + camY;
+    // The mouse aims through the 3D camera: the click lands on the terrain
+    // where the camera ray meets the ground, and the attack goes there.
+    const w = screenToWorld(R, state, input.mouse.x, input.mouse.y);
+    input.mouse.worldX = w.x;
+    input.mouse.worldY = w.y;
     if (wasPressed(input, 'KeyC') || wasPressed(input, 'Escape')) {
       state.craftOpen = !state.craftOpen;
       playSound('pick');

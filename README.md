@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/best-survival-game-20261130-2200/fujitaaura-star/Emberfall-Isle/rank.svg)](https://make.fun/bounty/best-survival-game-20261130-2200/leaderboard)
 [![reward](https://make.fun/badge/best-survival-game-20261130-2200/fujitaaura-star/Emberfall-Isle/reward.svg)](https://make.fun/bounty/best-survival-game-20261130-2200)
 
-A complete top-down 2D survival game, built for the make.fun
+A complete third-person 3D survival game, built for the make.fun
 **"Make the best survival game"** bounty. You are Ash, keeper of the ember,
 stranded on a wild isle. Gather wood, stone and berries by day, craft a
 campfire, torch, spear and walls before dark, and survive **5 days** while
@@ -44,9 +44,9 @@ node serve.ts   # then open http://localhost:8080
 ```
 
 No build step, no network: every file the game loads lives under `game/`,
-all art is drawn procedurally on canvas and all sounds are synthesized
-with WebAudio. Screenshots are real renders of this code
-(`?shot=cover|gather|night|craft&seed=1`).
+all art is built procedurally in 3D (three.js, vendored as one `*.min.js`
+file) and all sounds are synthesized with WebAudio. Screenshots are real
+renders of this code (`?shot=cover|gather|night|craft&seed=1`).
 
 ## Hand in
 

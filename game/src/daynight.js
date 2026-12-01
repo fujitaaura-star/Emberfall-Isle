@@ -37,6 +37,32 @@ export function tickWeather(state, dt) {
   if (isNight(state)) state.rain = 0;
 }
 
+// Unit vector from the island toward the sun (day) or moon (night), in
+// three.js space: x east, y up, z south. The sun rises east, crosses the
+// southern sky at noon, and sets west; the moon follows the same arc lower.
+export function sunDirection(state) {
+  const t = state.time % dayLength();
+  const day = CFG.daySeconds;
+  const night = CFG.nightSeconds;
+  let frac;
+  let maxEl;
+  if (t < day) {
+    frac = t / day;
+    maxEl = 1.05; // ~60 deg at noon
+  } else {
+    frac = (t - day) / night;
+    maxEl = 0.7; // the moon rides lower
+  }
+  const el = Math.sin(Math.PI * frac) * maxEl + 0.06;
+  const az = Math.PI * frac; // 0 east -> PI west
+  return {
+    x: Math.cos(az) * Math.cos(el),
+    y: Math.sin(el),
+    z: Math.sin(az) * Math.cos(el) * 0.85,
+    moon: t >= day,
+  };
+}
+
 // Sky colour for this moment, as [r, g, b] of the tint washed over the world.
 export function skyTint(state) {
   const t = state.time % dayLength();

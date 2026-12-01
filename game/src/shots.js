@@ -68,10 +68,15 @@ export function setupShot(state, name) {
     stepBackFromFire(state);
     craft(state, 'torch');
     craft(state, 'spear');
-    spawnWolf(state, p.x + 290, p.y - 130);
+    // Three-quarter view toward the camera, so Ash's face and torch show
+    // while the campfire stays in frame ahead of him.
+    p.facing = -Math.PI / 4;
+    // Third-person camera looks north from behind Ash: everything in frame
+    // sits north of him (smaller y), within ~250 of his east-west line.
+    spawnWolf(state, p.x + 250, p.y - 150);
     const deer = state.deer[0];
-    deer.x = p.x - 260;
-    deer.y = p.y + 150;
+    deer.x = p.x - 240;
+    deer.y = p.y - 120;
     deer.dir = Math.PI;
     say(state, 'Campfire built — warmth, light and slow healing.');
     say(state, 'A wolf watches from the treeline…');
@@ -100,8 +105,8 @@ export function setupShot(state, name) {
     craft(state, 'campfire');
     stepBackFromFire(state);
     craft(state, 'torch');
-    spawnWolf(state, p.x + 240, p.y - 110);
-    spawnWolf(state, p.x - 220, p.y + 170);
+    spawnWolf(state, p.x + 230, p.y - 140);
+    spawnWolf(state, p.x - 230, p.y - 170);
     p.hp = 78;
     p.hunger = 61;
     say(state, 'Night falls — wolves are out!');
@@ -119,13 +124,13 @@ export function setupShot(state, name) {
     craft(state, 'torch');
     // Slide the raised wall out from behind the menu so it shows in frame.
     if (state.walls.length) {
-      state.walls[0].x = p.x - 330;
-      state.walls[0].y = p.y + 40;
+      state.walls[0].x = p.x - 260;
+      state.walls[0].y = p.y - 80;
     }
     state.craftOpen = true;
     const deer = state.deer[1] || state.deer[0];
-    deer.x = p.x + 300;
-    deer.y = p.y - 160;
+    deer.x = p.x + 260;
+    deer.y = p.y - 180;
     deer.dir = Math.PI / 2;
     say(state, 'Dusk — craft now, before the wolves come.');
   } else {

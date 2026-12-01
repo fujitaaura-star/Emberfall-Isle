@@ -55,4 +55,11 @@ export const CFG = {
   nightDarkness: 0.82,
   fireLight: 260,
   torchLight: 170,
+  // 3D camera — third person, fixed north-up (W is up on screen).
+  camHeight: 170,
+  camBack: 210,
+  camLookAhead: 70,
+  camFov: 58,
+  shadowMapSize: 1024,
+  rainDrops: 240,
 };

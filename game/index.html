@@ -3,21 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>Emberfall Isle — a survival game</title>
 <style>
   html, body { margin: 0; padding: 0; background: #10141c; height: 100%; }
-  body { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
-  #wrap { text-align: center; }
-  canvas {
-    width: min(1280px, 96vw);
-    height: auto;
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; }
+  #wrap {
+    position: relative;
+    /* Fit the canvas plus the status line inside the viewport height. */
+    width: min(1280px, 96vw, calc((100vh - 60px) * 1.6));
     aspect-ratio: 1280 / 800;
+  }
+  canvas {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
     display: block;
     border-radius: 10px;
     box-shadow: 0 12px 48px rgba(0, 0, 0, 0.55);
     background: #1d4e6b;
     image-rendering: auto;
   }
+  /* The HUD canvas sits on top of the 3D canvas and lets clicks through. */
+  #hud { pointer-events: none; background: transparent; box-shadow: none; }
   #status { color: #c8cdd4; font: 13px system-ui, sans-serif; margin-top: 10px; }
   #status b { color: #ffe9a8; }
 </style>
@@ -25,9 +35,11 @@
 <body>
 <div id="wrap">
   <canvas id="game" width="1280" height="800" role="img"
-    aria-label="Emberfall Isle: a top-down survival game. Gather wood, stone and berries by day, craft a campfire, torch, spear and walls, and survive five days against the wolves of the night."></canvas>
-  <div id="status"><b>Emberfall Isle</b> — survive 5 days · WASD move · E gather · C craft · Click strike</div>
+    aria-label="Emberfall Isle: a third-person 3D survival game. Gather wood, stone and berries by day, craft a campfire, torch, spear and walls, and survive five days against the wolves of the night."></canvas>
+  <canvas id="hud" width="1280" height="800" aria-hidden="true"></canvas>
 </div>
+<div id="status"><b>Emberfall Isle</b> — survive 5 days · WASD move · E gather · C craft · Click strike</div>
+<script src="./vendor/three.min.js"></script>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

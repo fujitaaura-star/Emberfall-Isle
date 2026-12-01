@@ -1,24 +1,39 @@
-// Emberfall Isle — everything the eye sees: the island, its trees and rocks,
-// the deer and the wolves, Ash and the campfire light, the rain and the
-// fireflies, and the HUD drawn in the same hand-painted style as the world.
+// Emberfall Isle — the 3D renderer. A three.js scene holds the island:
+// terrain with hills, beach and lake, trees, rocks, bushes, Ash, deer and
+// wolves, campfires, walls, rain and fireflies, sun and moon with real
+// shadows. Each frame the scene is rendered, copied into the 2D HUD canvas
+// (so screenshots always capture the same pixels a player sees), and the
+// HUD — health and hunger, the six-slot inventory, messages, menus — is
+// drawn on top in the same hand-painted style as before.
 import { CFG } from './config.js';
-import { phaseName, skyTint } from './daynight.js';
-import { clockLabel, daylight, isNight } from './world.js';
+import { phaseName, skyTint, sunDirection } from './daynight.js';
+import { clockLabel, daylight, heightAt, isNight } from './world.js';
 import { findGatherTarget } from './gather.js';
+import {
+  MAT,
+  buildTerrain,
+  hash01,
+  makeBush,
+  makeClouds,
+  makeDeer,
+  makeFire,
+  makeFlower,
+  makeMoonDisc,
+  makePlayer,
+  makePond,
+  makeRock,
+  makeSea,
+  makeStars,
+  makeSunDisc,
+  makeTree,
+  makeWall,
+  makeWolf,
+} from './models.js';
 
 function circle(ctx, x, y, r, color) {
   ctx.fillStyle = color;
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function poly(ctx, points, color) {
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(points[0][0], points[0][1]);
-  for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
-  ctx.closePath();
   ctx.fill();
 }
 
@@ -49,211 +64,397 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawTree(ctx, t, time) {
-  const sway = t.shake > 0 ? Math.sin(time * 40) * t.shake * 14 : Math.sin(time * 0.8 + t.x) * 1.5;
-  const x = t.x + sway;
-  ctx.fillStyle = '#6b4423';
-  ctx.fillRect(x - 4, t.y - 26, 8, 28);
-  const greens = ['#2e7d32', '#388e3c', '#43a047'];
-  const g = greens[t.kind % 3];
-  poly(ctx, [[x, t.y - 78], [x - 24, t.y - 28], [x + 24, t.y - 28]], g);
-  poly(ctx, [[x, t.y - 96], [x - 18, t.y - 56], [x + 18, t.y - 56]], greens[(t.kind + 1) % 3]);
-  circle(ctx, x - 12, t.y - 58, 4, '#66bb6a');
-  circle(ctx, x + 14, t.y - 44, 4, '#66bb6a');
-  if (t.hp < t.maxHp) {
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
-    ctx.fillRect(t.x - 14, t.y - 104, 28, 5);
-    ctx.fillStyle = '#ffd27a';
-    ctx.fillRect(t.x - 14, t.y - 104, 28 * (t.hp / t.maxHp), 5);
+// ---- the render context ----------------------------------------------------
+let R = null;
+
+export function initRender(glCanvas, hudCanvas, seed) {
+  const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true, preserveDrawingBuffer: true });
+  renderer.setSize(CFG.viewW, CFG.viewH, false);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.1;
+  if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
+  else renderer.outputEncoding = THREE.sRGBEncoding;
+  const hudCtx = hudCanvas.getContext('2d');
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x7ab2de);
+  scene.fog = new THREE.Fog(0x7ab2de, 600, 2400);
+  const camera = new THREE.PerspectiveCamera(CFG.camFov, CFG.viewW / CFG.viewH, 1, 6000);
+  const hemi = new THREE.HemisphereLight(0xbcd6ff, 0x3d5a2a, 0.9);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xfff2d0, 1.6);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(CFG.shadowMapSize, CFG.shadowMapSize);
+  sun.shadow.camera.left = -480;
+  sun.shadow.camera.right = 480;
+  sun.shadow.camera.top = 480;
+  sun.shadow.camera.bottom = -480;
+  sun.shadow.camera.near = 1;
+  sun.shadow.camera.far = 2200;
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 2;
+  scene.add(sun);
+  scene.add(sun.target);
+  scene.add(makeSea());
+  scene.add(makePond());
+  scene.add(buildTerrain(seed));
+  const clouds = makeClouds();
+  scene.add(clouds);
+  const sunDisc = makeSunDisc();
+  scene.add(sunDisc);
+  const moonDisc = makeMoonDisc();
+  scene.add(moonDisc);
+  // A soft round dot, so stars and fireflies render as glowing points
+  // instead of the square pixels a bare PointsMaterial draws.
+  const dotCanvas = document.createElement('canvas');
+  dotCanvas.width = 64;
+  dotCanvas.height = 64;
+  const dotG = dotCanvas.getContext('2d');
+  const dotGrad = dotG.createRadialGradient(32, 32, 2, 32, 32, 30);
+  dotGrad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  dotGrad.addColorStop(0.4, 'rgba(255, 255, 255, 0.7)');
+  dotGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  dotG.fillStyle = dotGrad;
+  dotG.fillRect(0, 0, 64, 64);
+  const dotTex = new THREE.CanvasTexture(dotCanvas);
+  const stars = makeStars();
+  stars.material.map = dotTex;
+  stars.material.alphaTest = 0.01;
+  scene.add(stars);
+  // Rain: line segments in a box around the player, recycled as they fall.
+  const rainGeo = new THREE.BufferGeometry();
+  const rainPos = new Float32Array(CFG.rainDrops * 2 * 3);
+  rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+  const rain = new THREE.LineSegments(
+    rainGeo,
+    new THREE.LineBasicMaterial({ color: 0xb4c8e6, transparent: true, opacity: 0.5 }),
+  );
+  rain.visible = false;
+  rain.frustumCulled = false;
+  scene.add(rain);
+  const rainDrops = [];
+  for (let i = 0; i < CFG.rainDrops; i++) {
+    rainDrops.push({
+      x: (hash01(i, 1) - 0.5) * 700,
+      z: (hash01(i, 2) - 0.5) * 700,
+      y: hash01(i, 3) * 380,
+    });
+  }
+  // Fireflies: one point cloud, repositioned every frame from state.
+  const fireflyGeo = new THREE.BufferGeometry();
+  fireflyGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(40 * 3), 3));
+  const fireflies = new THREE.Points(
+    fireflyGeo,
+    new THREE.PointsMaterial({ color: 0xffe066, size: 6, sizeAttenuation: false, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, map: dotTex, alphaTest: 0.01 }),
+  );
+  fireflies.visible = false;
+  fireflies.frustumCulled = false;
+  scene.add(fireflies);
+  // Flowers: static decor scattered over the grass by a fixed hash.
+  for (let gx = CFG.beach + 60; gx < CFG.worldW - CFG.beach; gx += 130) {
+    for (let gy = CFG.beach + 60; gy < CFG.worldH - CFG.beach; gy += 130) {
+      if (hash01(gx, gy) < 0.62) continue;
+      const fx = gx + hash01(gx, gy + 1) * 50;
+      const fy = gy + hash01(gx + 2, gy) * 50;
+      if (heightAt(fx, fy, seed) < 2) continue;
+      if (Math.hypot(fx - 620, fy - 430) < 320) continue;
+      const flower = makeFlower(fx, fy);
+      flower.position.set(fx - CFG.worldW / 2, heightAt(fx, fy, seed), fy - CFG.worldH / 2);
+      scene.add(flower);
+    }
+  }
+  const player = makePlayer();
+  scene.add(player);
+  // The player spawns at the island centre; aim the camera there at once
+  // so the first frame (and any mouse ray before it) is already framed.
+  const cy = heightAt(CFG.worldW / 2, CFG.worldH / 2, seed);
+  camera.position.set(0, cy + CFG.camHeight, CFG.camBack);
+  camera.lookAt(0, cy + 10, -CFG.camLookAhead);
+  R = {
+    renderer,
+    hudCtx,
+    scene,
+    camera,
+    hemi,
+    sun,
+    clouds,
+    sunDisc,
+    moonDisc,
+    stars,
+    rain,
+    rainGeo,
+    rainDrops,
+    fireflies,
+    fireflyGeo,
+    player,
+    trees: new Map(),
+    rocks: new Map(),
+    bushes: new Map(),
+    deer: new Map(),
+    wolves: new Map(),
+    fires: new Map(),
+    walls: new Map(),
+  };
+  return R;
+}
+
+// ---- per-frame updates ------------------------------------------------------
+function syncList(map, list, builder) {
+  const seen = new Set(list);
+  for (const [obj, group] of map) {
+    if (!seen.has(obj)) {
+      R.scene.remove(group);
+      map.delete(obj);
+    }
+  }
+  for (const obj of list) {
+    if (!map.has(obj)) {
+      const group = builder(obj);
+      map.set(obj, group);
+      R.scene.add(group);
+    }
   }
 }
 
-function drawRock(ctx, r, time) {
-  const shake = r.shake > 0 ? Math.sin(time * 40) * r.shake * 8 : 0;
-  const x = r.x + shake;
-  const shade = r.kind === 0 ? '#8d97a3' : '#7a828d';
-  poly(ctx, [[x - 20, r.y + 4], [x - 14, r.y - 18], [x + 4, r.y - 24], [x + 20, r.y - 8], [x + 16, r.y + 6]], shade);
-  poly(ctx, [[x - 12, r.y - 14], [x + 2, r.y - 20], [x + 12, r.y - 8], [x - 2, r.y - 6]], '#aab3bd');
-  if (r.hp < r.maxHp) {
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
-    ctx.fillRect(r.x - 14, r.y - 34, 28, 5);
-    ctx.fillStyle = '#cfd6dd';
-    ctx.fillRect(r.x - 14, r.y - 34, 28 * (r.hp / r.maxHp), 5);
+function updateLighting(state, dt) {
+  const light = daylight(state);
+  const night = isNight(state);
+  const tint = skyTint(state);
+  const sky = new THREE.Color(tint[0] / 255, tint[1] / 255, tint[2] / 255);
+  sky.convertSRGBToLinear();
+  R.scene.background.copy(sky);
+  R.scene.fog.color.copy(sky);
+  R.scene.fog.near = 350 + 250 * light;
+  R.scene.fog.far = 1300 + 1100 * light;
+  const sd = sunDirection(state);
+  const p = state.player;
+  const py = heightAt(p.x, p.y, state.seed);
+  const px = p.x - CFG.worldW / 2;
+  const pz = p.y - CFG.worldH / 2;
+  R.sun.position.set(px + sd.x * 700, py + sd.y * 700, pz + sd.z * 700);
+  R.sun.target.position.set(px, py, pz);
+  R.sun.target.updateMatrixWorld();
+  if (sd.moon) R.sun.color.setHex(0x9fb4ff);
+  else if (light < 0.6) R.sun.color.setHex(0xffb36b);
+  else R.sun.color.setHex(0xfff2d0);
+  R.sun.intensity = sd.moon ? 0.35 : 0.5 + 1.3 * light;
+  R.hemi.intensity = 0.25 + 0.65 * light;
+  R.hemi.color.setHex(night ? 0x2a3454 : 0xbcd6ff);
+  R.hemi.groundColor.setHex(night ? 0x1a2028 : 0x3d5a2a);
+  // The camera looks north and down, so only the low northern sky is ever
+  // in frame: the sun and moon discs ride low on the northern horizon
+  // (their light still comes from the real sun/moon direction above).
+  // The sun disc only shows while the real sun is low (dawn and dusk).
+  const discDir = new THREE.Vector3(sd.x * 0.25, 0.1, -1).normalize();
+  const discPos = new THREE.Vector3(px + discDir.x * 1700, py + discDir.y * 1700, pz + discDir.z * 1700);
+  if (sd.moon) {
+    R.moonDisc.visible = true;
+    R.sunDisc.visible = false;
+    R.moonDisc.position.copy(discPos);
+    R.moonDisc.lookAt(R.camera.position);
+  } else if (sd.y < 0.45) {
+    R.sunDisc.visible = true;
+    R.moonDisc.visible = false;
+    R.sunDisc.position.copy(discPos);
+    R.sunDisc.lookAt(R.camera.position);
+  } else {
+    R.sunDisc.visible = false;
+    R.moonDisc.visible = false;
   }
+  R.stars.material.opacity = night ? Math.min(1, (1 - light) * 1.4) : 0;
+  for (const c of R.clouds.userData.clouds) {
+    c.position.x += dt * 6;
+    if (c.position.x > 1800) c.position.x = -1800;
+  }
+  MAT.cloud.opacity = 0.25 + 0.6 * light;
 }
 
-function drawBush(ctx, b, time) {
-  const sway = Math.sin(time * 1.1 + b.x) * 1.5;
-  circle(ctx, b.x + sway - 12, b.y - 6, 13, '#2f6b2f');
-  circle(ctx, b.x + sway + 10, b.y - 8, 14, '#357a35');
-  circle(ctx, b.x + sway, b.y - 16, 13, '#3d8b40');
-  for (let i = 0; i < b.berries; i++) {
-    const a = (i / Math.max(1, b.berries)) * Math.PI * 2 + b.x;
-    circle(ctx, b.x + sway + Math.cos(a) * 11, b.y - 10 + Math.sin(a) * 6, 3.4, '#e2607a');
-  }
+function updateCamera(state, dt, snap) {
+  const p = state.player;
+  const py = heightAt(p.x, p.y, state.seed);
+  const desired = new THREE.Vector3(
+    p.x - CFG.worldW / 2,
+    py + CFG.camHeight,
+    p.y - CFG.worldH / 2 + CFG.camBack,
+  );
+  if (snap || dt <= 0) R.camera.position.copy(desired);
+  else R.camera.position.lerp(desired, 1 - Math.exp(-6 * dt));
+  R.camera.lookAt(
+    p.x - CFG.worldW / 2,
+    py + 22,
+    p.y - CFG.worldH / 2 - CFG.camLookAhead,
+  );
 }
 
-function drawFire(ctx, f, time) {
-  const flick = Math.sin(time * 11 + f.x) * 0.5 + Math.sin(time * 23 + f.y) * 0.5;
-  circle(ctx, f.x - 14, f.y + 2, 6, '#8d97a3');
-  circle(ctx, f.x + 14, f.y + 3, 6, '#7a828d');
-  circle(ctx, f.x, f.y + 6, 6, '#9aa3ad');
-  ctx.strokeStyle = '#6b4423';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(f.x - 12, f.y + 2);
-  ctx.lineTo(f.x + 12, f.y - 2);
-  ctx.moveTo(f.x + 12, f.y + 2);
-  ctx.lineTo(f.x - 12, f.y - 2);
-  ctx.stroke();
-  const h = 26 + flick * 3;
-  poly(ctx, [[f.x, f.y - h], [f.x - 11, f.y + 2], [f.x + 11, f.y + 2]], '#ff7a1a');
-  poly(ctx, [[f.x, f.y - h * 0.66], [f.x - 7, f.y + 2], [f.x + 7, f.y + 2]], '#ffc93c');
-  poly(ctx, [[f.x, f.y - h * 0.36], [f.x - 3.5, f.y + 2], [f.x + 3.5, f.y + 2]], '#fff3b0');
+function updateWorld(state) {
+  const time = state.time;
+  const night = isNight(state);
+  syncList(R.trees, state.trees, makeTree);
+  syncList(R.rocks, state.rocks, makeRock);
+  syncList(R.bushes, state.bushes, makeBush);
+  syncList(R.deer, state.deer, makeDeer);
+  syncList(R.wolves, state.wolves, makeWolf);
+  syncList(R.fires, state.fires, makeFire);
+  syncList(R.walls, state.walls, makeWall);
+  for (const [t, g] of R.trees) {
+    const y = heightAt(t.x, t.y, state.seed);
+    g.position.set(t.x - CFG.worldW / 2, y, t.y - CFG.worldH / 2);
+    if (t.shake > 0) g.position.x += Math.sin(time * 40) * t.shake * 8;
+    g.userData.foliage.rotation.z = t.shake > 0
+      ? Math.sin(time * 40) * t.shake * 0.35
+      : Math.sin(time * 0.8 + t.x) * 0.02;
+  }
+  for (const [r, g] of R.rocks) {
+    const y = heightAt(r.x, r.y, state.seed);
+    g.position.set(r.x - CFG.worldW / 2, y, r.y - CFG.worldH / 2);
+    if (r.shake > 0) g.position.x += Math.sin(time * 40) * r.shake * 8;
+  }
+  for (const [b, g] of R.bushes) {
+    const y = heightAt(b.x, b.y, state.seed);
+    g.position.set(b.x - CFG.worldW / 2, y, b.y - CFG.worldH / 2);
+    g.rotation.z = Math.sin(time * 1.1 + b.x) * 0.015;
+    g.userData.berries.forEach((m, i) => {
+      m.visible = i < b.berries;
+    });
+  }
+  for (const [d, g] of R.deer) {
+    const y = heightAt(d.x, d.y, state.seed);
+    g.position.set(d.x - CFG.worldW / 2, y, d.y - CFG.worldH / 2);
+    g.rotation.y = -d.dir;
+    const phase = d.bob * (d.fleeing ? 10 : 5);
+    const s = Math.sin(phase) * 0.4;
+    const legs = g.userData.legs;
+    legs[0].rotation.z = s;
+    legs[1].rotation.z = -s;
+    legs[2].rotation.z = -s;
+    legs[3].rotation.z = s;
+    if (d.fleeing) g.position.y += Math.abs(Math.sin(phase)) * 2;
+  }
+  for (const [w, g] of R.wolves) {
+    const y = heightAt(w.x, w.y, state.seed);
+    g.position.set(w.x - CFG.worldW / 2, y, w.y - CFG.worldH / 2);
+    g.rotation.y = -w.dir;
+    const phase = w.bob * 8;
+    const s = Math.sin(phase) * 0.5;
+    const legs = g.userData.legs;
+    legs[0].rotation.z = s;
+    legs[1].rotation.z = -s;
+    legs[2].rotation.z = -s;
+    legs[3].rotation.z = s;
+    g.userData.tail.rotation.y = Math.sin(time * 5 + w.bob) * 0.3;
+    g.userData.body.material = w.hesitating ? MAT.wolfHes : MAT.wolf;
+    const eyeMat = night ? MAT.wolfEyeNight : MAT.wolfEyeDay;
+    g.userData.eyeL.material = eyeMat;
+    g.userData.eyeR.material = eyeMat;
+  }
+  for (const [f, g] of R.fires) {
+    const y = heightAt(f.x, f.y, state.seed);
+    g.position.set(f.x - CFG.worldW / 2, y, f.y - CFG.worldH / 2);
+    const flames = g.userData.flames;
+    flames[0].scale.y = 1 + Math.sin(time * 11 + f.x) * 0.12 + Math.sin(time * 23 + f.y) * 0.06;
+    flames[1].scale.y = 1 + Math.sin(time * 13 + f.x) * 0.15;
+    // The flame planes billboard toward the camera.
+    flames[0].lookAt(R.camera.position);
+    flames[1].lookAt(R.camera.position);
+    g.userData.light.intensity = 2.0 + Math.sin(time * 9 + f.x) * 0.35;
+  }
+  for (const [w, g] of R.walls) {
+    const y = heightAt(w.x, w.y, state.seed);
+    g.position.set(w.x - CFG.worldW / 2, y, w.y - CFG.worldH / 2);
+  }
+  // Ash.
+  const p = state.player;
+  const pg = R.player;
+  const py = heightAt(p.x, p.y, state.seed);
+  pg.position.set(p.x - CFG.worldW / 2, py, p.y - CFG.worldH / 2);
+  pg.rotation.y = -p.facing;
+  const u = pg.userData;
+  const phase = state.time * 12;
+  const swingAmp = p.moving ? 0.55 : 0;
+  u.legL.rotation.z = Math.sin(phase) * swingAmp;
+  u.legR.rotation.z = -Math.sin(phase) * swingAmp;
+  u.armL.rotation.z = -Math.sin(phase) * swingAmp * 0.7;
+  u.armR.rotation.z = Math.sin(phase) * swingAmp * 0.7;
+  u.body.position.y = p.moving ? Math.abs(Math.sin(phase)) * 1.5 : 0;
+  u.torch.visible = p.torch > 0 && p.torchLit;
+  u.torchFlame.scale.y = 1 + Math.sin(state.time * 13) * 0.25;
+  u.torchFlame.lookAt(R.camera.position);
+  u.torchLight.intensity = 1.6 + Math.sin(state.time * 9) * 0.3;
+  u.spear.visible = p.spear > 0;
+  u.swing.visible = p.swing > 0;
+  if (p.swing > 0) u.swingMat.opacity = 0.85 * (p.swing / 0.28);
+  const flash = p.hurtFlash > 0 ? 0.55 + Math.sin(state.time * 30) * 0.25 : 0;
+  for (const m of u.flashMats) m.emissive.setRGB(flash * 0.9, 0, 0);
 }
 
-function drawWall(ctx, w) {
-  ctx.fillStyle = '#8a5a2b';
-  ctx.fillRect(w.x - 22, w.y - 26, 44, 30);
-  ctx.fillStyle = '#a9743c';
-  ctx.fillRect(w.x - 22, w.y - 26, 44, 8);
-  ctx.fillRect(w.x - 22, w.y - 12, 44, 8);
-  ctx.strokeStyle = '#5d3a17';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(w.x - 22, w.y - 26, 44, 30);
-  if (w.hp < w.maxHp) {
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
-    ctx.fillRect(w.x - 18, w.y - 34, 36, 5);
-    ctx.fillStyle = '#e8b06a';
-    ctx.fillRect(w.x - 18, w.y - 34, 36 * (w.hp / w.maxHp), 5);
+function updateRain(state, dt) {
+  if (state.rain <= 0) {
+    R.rain.visible = false;
+    return;
   }
+  R.rain.visible = true;
+  const p = state.player;
+  const py = heightAt(p.x, p.y, state.seed);
+  const px = p.x - CFG.worldW / 2;
+  const pz = p.y - CFG.worldH / 2;
+  const pos = R.rainGeo.attributes.position.array;
+  for (let i = 0; i < CFG.rainDrops; i++) {
+    const d = R.rainDrops[i];
+    d.y -= 700 * dt;
+    if (d.y < 0) {
+      d.y = 380;
+      d.x = (Math.random() - 0.5) * 700;
+      d.z = (Math.random() - 0.5) * 700;
+    }
+    pos[i * 6] = px + d.x;
+    pos[i * 6 + 1] = py + d.y;
+    pos[i * 6 + 2] = pz + d.z;
+    pos[i * 6 + 3] = px + d.x - 6;
+    pos[i * 6 + 4] = py + d.y - 16;
+    pos[i * 6 + 5] = pz + d.z;
+  }
+  R.rainGeo.attributes.position.needsUpdate = true;
 }
 
-function drawDeer(ctx, d, time) {
-  const bob = Math.sin(time * 6 + d.bob) * (d.fleeing ? 3 : 1);
-  ctx.fillStyle = '#b98a56';
-  ctx.fillRect(d.x - 14, d.y + 2, 4, 12 + bob * 0.3);
-  ctx.fillRect(d.x + 10, d.y + 2, 4, 12 - bob * 0.3);
-  const body = d.fleeing ? '#c99a63' : '#b98a56';
-  ctx.fillStyle = body;
-  ctx.beginPath();
-  ctx.ellipse(d.x, d.y - 8, 20, 11, 0, 0, Math.PI * 2);
-  ctx.fill();
-  const hx = d.x + Math.cos(d.dir) * 20;
-  const hy = d.y - 8 + Math.sin(d.dir) * 8 - 8;
-  circle(ctx, hx, hy, 7, body);
-  ctx.strokeStyle = '#8a6a3d';
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.moveTo(hx - 3, hy - 6);
-  ctx.lineTo(hx - 7, hy - 14);
-  ctx.moveTo(hx + 3, hy - 6);
-  ctx.lineTo(hx + 7, hy - 14);
-  ctx.stroke();
-  ctx.fillStyle = '#2b1d12';
-  circle(ctx, hx + Math.cos(d.dir) * 4, hy - 1, 1.6, '#2b1d12');
+function updateFireflies(state) {
+  const night = isNight(state);
+  R.fireflies.visible = night;
+  if (!night) return;
+  const pos = R.fireflyGeo.attributes.position.array;
+  state.fireflies.forEach((f, i) => {
+    pos[i * 3] = f.x + Math.sin(state.time * 0.5 + f.phase) * 20 - CFG.worldW / 2;
+    pos[i * 3 + 1] = heightAt(f.x, f.y, state.seed) + 12 + Math.cos(state.time * 0.4 + f.phase) * 6;
+    pos[i * 3 + 2] = f.y + Math.cos(state.time * 0.4 + f.phase) * 14 - CFG.worldH / 2;
+  });
+  R.fireflyGeo.attributes.position.needsUpdate = true;
+  R.fireflies.material.opacity = 0.5 + 0.4 * Math.abs(Math.sin(state.time * 1.5));
 }
 
-function drawWolf(ctx, w, time, night) {
-  const bob = Math.sin(time * 8 + w.bob) * 2;
-  const body = w.hesitating ? '#5a5f6b' : '#4a4e59';
-  ctx.fillStyle = body;
-  ctx.beginPath();
-  ctx.ellipse(w.x, w.y - 8 + bob * 0.4, 22, 11, 0, 0, Math.PI * 2);
-  ctx.fill();
-  const hx = w.x + Math.cos(w.dir) * 22;
-  const hy = w.y - 8 + Math.sin(w.dir) * 6 - 4;
-  poly(ctx, [[hx - 6, hy - 4], [hx - 10, hy - 14], [hx - 1, hy - 8]], body);
-  poly(ctx, [[hx + 4, hy - 5], [hx + 8, hy - 15], [hx + 9, hy - 5]], body);
-  circle(ctx, hx, hy, 8, body);
-  poly(ctx, [[hx + Math.cos(w.dir) * 7, hy + Math.sin(w.dir) * 3], [hx + Math.cos(w.dir) * 13, hy + Math.sin(w.dir) * 5 - 2], [hx + Math.cos(w.dir) * 13, hy + Math.sin(w.dir) * 5 + 3]], '#3a3d47');
-  const tx = w.x - Math.cos(w.dir) * 22;
-  const ty = w.y - 8 - Math.sin(w.dir) * 4;
-  ctx.strokeStyle = body;
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(tx, ty);
-  ctx.lineTo(tx - Math.cos(w.dir) * 12, ty + 8 + Math.sin(time * 5 + w.bob) * 4);
-  ctx.stroke();
-  ctx.fillStyle = night ? '#ffd23e' : '#c33';
-  circle(ctx, hx + Math.cos(w.dir) * 3 - 2, hy - 3, 1.8, night ? '#ffd23e' : '#c33');
-  circle(ctx, hx + Math.cos(w.dir) * 3 + 2, hy - 3, 1.8, night ? '#ffd23e' : '#c33');
-  if (w.hp < CFG.wolfHp) {
-    ctx.fillStyle = 'rgba(0,0,0,0.5)';
-    ctx.fillRect(w.x - 16, w.y - 32, 32, 5);
-    ctx.fillStyle = '#ff6b6b';
-    ctx.fillRect(w.x - 16, w.y - 32, 32 * (w.hp / CFG.wolfHp), 5);
-  }
-  if (w.hesitating) {
-    ctx.fillStyle = '#ffe9a8';
-    ctx.font = 'bold 13px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('!', w.x, w.y - 38);
-  }
+// ---- projecting the 3D world onto the 2D HUD -------------------------------
+const _v = new THREE.Vector3();
+
+function project(state, x, y, yOff) {
+  _v.set(x - CFG.worldW / 2, heightAt(x, y, state.seed) + yOff, y - CFG.worldH / 2);
+  _v.project(R.camera);
+  if (_v.z > 1) return null;
+  return { x: (_v.x + 1) / 2 * CFG.viewW, y: (1 - _v.y) / 2 * CFG.viewH };
 }
 
-function drawPlayer(ctx, p, time) {
-  const walk = p.moving ? Math.sin(time * 12) * 3 : 0;
-  ctx.save();
-  ctx.translate(p.x, p.y);
-  if (p.hurtFlash > 0) ctx.globalAlpha = 0.55 + Math.sin(time * 30) * 0.25;
-  // Shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.28)';
-  ctx.beginPath();
-  ctx.ellipse(0, 8, 15, 5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // Cloak — ember orange, the keeper's own colour.
-  ctx.fillStyle = '#c65a1e';
-  ctx.beginPath();
-  ctx.moveTo(-13, 8);
-  ctx.quadraticCurveTo(-15, -14, 0, -16);
-  ctx.quadraticCurveTo(15, -14, 13, 8);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#e07b2e';
-  ctx.fillRect(-13, 4, 26, 4);
-  // Hood and face
-  circle(ctx, 0, -18, 9, '#a34a16');
-  circle(ctx, Math.cos(p.facing) * 3, -18 + Math.sin(p.facing) * 2, 5.5, '#f2c79b');
-  // Torch in hand, flame when lit
-  const hx = Math.cos(p.facing) * 16;
-  const hy = -6 + Math.sin(p.facing) * 6;
-  ctx.strokeStyle = '#6b4423';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(Math.cos(p.facing) * 8, -4);
-  ctx.lineTo(hx, hy);
-  ctx.stroke();
-  if (p.torch > 0 && p.torchLit) {
-    const fl = Math.sin(time * 13) * 2;
-    poly(ctx, [[hx, hy - 14 - fl], [hx - 5, hy], [hx + 5, hy]], '#ff7a1a');
-    poly(ctx, [[hx, hy - 9 - fl], [hx - 3, hy], [hx + 3, hy]], '#ffc93c');
-  }
-  // Spear over the shoulder when carried
-  if (p.spear > 0) {
-    ctx.strokeStyle = '#8a5a2b';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(-Math.cos(p.facing) * 10, -14);
-    ctx.lineTo(-Math.cos(p.facing) * 22, -30);
-    ctx.stroke();
-    poly(ctx, [[-Math.cos(p.facing) * 22, -30], [-Math.cos(p.facing) * 26, -22], [-Math.cos(p.facing) * 18, -22]], '#cfd6dd');
-  }
-  // Swing arc
-  if (p.swing > 0) {
-    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(0, 0, 44, p.facing - 0.9, p.facing + 0.9);
-    ctx.stroke();
-  }
-  ctx.restore();
+function worldBar(ctx, s, w, frac, color) {
+  if (!s) return;
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.fillRect(s.x - w / 2, s.y, w, 5);
+  ctx.fillStyle = color;
+  ctx.fillRect(s.x - w / 2, s.y, w * Math.max(0, Math.min(1, frac)), 5);
 }
 
 function drawParticles(ctx, state) {
   for (const pt of state.particles) {
+    const s = project(state, pt.x, pt.y, 14);
+    if (!s) continue;
     ctx.globalAlpha = Math.max(0, pt.life / pt.max);
-    circle(ctx, pt.x, pt.y, pt.size, pt.color);
+    circle(ctx, s.x, s.y, pt.size, pt.color);
   }
   ctx.globalAlpha = 1;
 }
@@ -262,158 +463,57 @@ function drawFloaters(ctx, state) {
   ctx.textAlign = 'center';
   ctx.font = 'bold 15px system-ui, sans-serif';
   for (const f of state.floaters) {
+    const s = project(state, f.x, f.y, 34);
+    if (!s) continue;
     const k = 1 - f.life / f.max;
     ctx.globalAlpha = Math.max(0, f.life / f.max);
     ctx.fillStyle = '#1a1210';
-    ctx.fillText(f.text, f.x + 1, f.y - k * 34 + 1);
+    ctx.fillText(f.text, s.x + 1, s.y - k * 34 + 1);
     ctx.fillStyle = f.color;
-    ctx.fillText(f.text, f.x, f.y - k * 34);
+    ctx.fillText(f.text, s.x, s.y - k * 34);
   }
   ctx.globalAlpha = 1;
 }
 
-function drawGround(ctx, state, cam) {
-  const { x0, y0, x1, y1 } = cam;
-  // Sea
-  ctx.fillStyle = '#1d4e6b';
-  ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 14; i++) {
-    const wy = y0 + ((i * 137 + state.time * 12) % (y1 - y0));
-    ctx.beginPath();
-    ctx.moveTo(x0 + (i * 211) % (x1 - x0), wy);
-    ctx.quadraticCurveTo(x0 + (i * 211) % (x1 - x0) + 30, wy - 6, x0 + (i * 211) % (x1 - x0) + 60, wy);
-    ctx.stroke();
+function drawWorldBars(ctx, state) {
+  for (const t of state.trees) {
+    if (t.hp < t.maxHp) worldBar(ctx, project(state, t.x, t.y, 118), 28, t.hp / t.maxHp, '#ffd27a');
   }
-  // Sand beach ring
-  ctx.fillStyle = '#e0c98f';
-  roundRect(ctx, CFG.beach - 46, CFG.beach - 46, CFG.worldW - 2 * CFG.beach + 92, CFG.worldH - 2 * CFG.beach + 92, 70);
-  ctx.fill();
-  // Grass
-  ctx.fillStyle = '#5da24a';
-  roundRect(ctx, CFG.beach, CFG.beach, CFG.worldW - 2 * CFG.beach, CFG.worldH - 2 * CFG.beach, 60);
-  ctx.fill();
-  // Grass patches and flowers, seeded by position so they never move.
-  for (let gx = CFG.beach + 40; gx < CFG.worldW - CFG.beach; gx += 90) {
-    for (let gy = CFG.beach + 40; gy < CFG.worldH - CFG.beach; gy += 90) {
-      const h = (gx * 31 + gy * 17) % 100;
-      if (h < 34) {
-        ctx.fillStyle = h < 17 ? '#549640' : '#68ad55';
-        ctx.beginPath();
-        ctx.ellipse(gx + (h % 40), gy + (h % 30), 26, 14, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      if (h > 88) {
-        circle(ctx, gx + 20, gy + 10, 3, '#f2d06b');
-        circle(ctx, gx + 44, gy + 34, 3, '#e2607a');
-      }
-    }
+  for (const r of state.rocks) {
+    if (r.hp < r.maxHp) worldBar(ctx, project(state, r.x, r.y, 34), 28, r.hp / r.maxHp, '#cfd6dd');
   }
-  // A worn dirt path from the landing clearing to the old fire ring.
-  ctx.strokeStyle = 'rgba(160, 120, 70, 0.5)';
-  ctx.lineWidth = 26;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(CFG.worldW / 2, CFG.worldH / 2);
-  ctx.quadraticCurveTo(CFG.worldW / 2 - 160, CFG.worldH / 2 + 90, CFG.worldW / 2 - 320, CFG.worldH / 2 + 40);
-  ctx.stroke();
-}
-
-// Scratch canvas for the night dark: the dark is painted and punched with
-// light-holes here, never on the main canvas, so a hole can never erase
-// the world underneath it.
-const darkCanvas = document.createElement('canvas');
-darkCanvas.width = CFG.viewW;
-darkCanvas.height = CFG.viewH;
-
-function drawNightDarkness(ctx, state, cam) {
-  const light = daylight(state);
-  const night = isNight(state);
-  const dark = night ? CFG.nightDarkness * (1 - light * 0.4) : (1 - light) * 0.35;
-  if (dark <= 0.01) return;
-  const off = darkCanvas.getContext('2d');
-  off.clearRect(0, 0, CFG.viewW, CFG.viewH);
-  off.fillStyle = `rgba(8, 10, 32, ${dark})`;
-  off.fillRect(0, 0, CFG.viewW, CFG.viewH);
-  off.globalCompositeOperation = 'destination-out';
-  const holes = [];
-  for (const f of state.fires) holes.push([f.x - cam.x0, f.y - cam.y0, CFG.fireLight]);
-  const p = state.player;
-  if (p.torch > 0 && p.torchLit) holes.push([p.x - cam.x0, p.y - cam.y0, CFG.torchLight]);
-  holes.push([p.x - cam.x0, p.y - cam.y0, 90]);
-  for (const [hx, hy, hr] of holes) {
-    const g = off.createRadialGradient(hx, hy, 10, hx, hy, hr);
-    g.addColorStop(0, 'rgba(0,0,0,1)');
-    g.addColorStop(0.7, 'rgba(0,0,0,0.75)');
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    off.fillStyle = g;
-    off.beginPath();
-    off.arc(hx, hy, hr, 0, Math.PI * 2);
-    off.fill();
+  for (const w of state.walls) {
+    if (w.hp < w.maxHp) worldBar(ctx, project(state, w.x, w.y, 40), 36, w.hp / w.maxHp, '#e8b06a');
   }
-  off.globalCompositeOperation = 'source-over';
-  ctx.drawImage(darkCanvas, 0, 0);
-  // Warm glow pools over the dark, drawn additively.
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  for (const f of state.fires) {
-    const flick = 0.85 + Math.sin(state.time * 9 + f.x) * 0.1;
-    const sx = f.x - cam.x0;
-    const sy = f.y - cam.y0;
-    const g = ctx.createRadialGradient(sx, sy, 8, sx, sy, CFG.fireLight * 0.8);
-    g.addColorStop(0, `rgba(255, 150, 40, ${0.38 * flick})`);
-    g.addColorStop(1, 'rgba(255, 150, 40, 0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(sx, sy, CFG.fireLight * 0.8, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-function drawLighting(ctx, state, cam, night) {
-  // Moon, fireflies and rain live in world space; the dark itself is
-  // painted after the world transform ends (see drawNightDarkness).
-  // Moon, kept clear of the HUD panels (left panel ends ~x264, inventory starts ~x890).
-  if (night) {
-    const mx = cam.x0 + 340;
-    const my = cam.y0 + 82;
-    circle(ctx, mx, my, 30, '#f4ead0');
-    circle(ctx, mx - 10, my - 6, 7, '#ddd0b2');
-    circle(ctx, mx + 8, my + 10, 5, '#ddd0b2');
-  }
-  // Fireflies
-  if (night) {
-    for (const f of state.fireflies) {
-      const tw = 0.4 + 0.6 * Math.abs(Math.sin(state.time * f.speed + f.phase));
-      ctx.globalAlpha = tw * 0.9;
-      circle(ctx, f.x + Math.sin(state.time * 0.5 + f.phase) * 20, f.y + Math.cos(state.time * 0.4 + f.phase) * 14, 2.4, '#ffe066');
-    }
-    ctx.globalAlpha = 1;
-  }
-  // Rain
-  if (state.rain > 0) {
-    ctx.strokeStyle = 'rgba(180, 200, 230, 0.5)';
-    ctx.lineWidth = 2;
-    for (let i = 0; i < 60; i++) {
-      const rx = cam.x0 + ((i * 173 + state.time * 420) % (cam.x1 - cam.x0));
-      const ry = cam.y0 + ((i * 97 + state.time * 640) % (cam.y1 - cam.y0));
-      ctx.beginPath();
-      ctx.moveTo(rx, ry);
-      ctx.lineTo(rx - 6, ry + 16);
-      ctx.stroke();
+  for (const w of state.wolves) {
+    const s = project(state, w.x, w.y, 44);
+    if (w.hp < CFG.wolfHp) worldBar(ctx, s, 32, w.hp / CFG.wolfHp, '#ff6b6b');
+    if (w.hesitating && s) {
+      ctx.fillStyle = '#ffe9a8';
+      ctx.font = 'bold 13px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('!', s.x, s.y - 8);
     }
   }
 }
 
-function drawEdgeArrows(ctx, state, cam) {
+function drawEdgeArrows(ctx, state) {
   const p = state.player;
   for (const w of state.wolves) {
-    if (w.x > cam.x0 && w.x < cam.x1 && w.y > cam.y0 && w.y < cam.y1) continue;
-    const cx = Math.max(cam.x0 + 26, Math.min(cam.x1 - 26, w.x));
-    const cy = Math.max(cam.y0 + 26, Math.min(cam.y1 - 26, w.y));
+    const s = project(state, w.x, w.y, 30);
+    if (s && s.x > 20 && s.x < CFG.viewW - 20 && s.y > 20 && s.y < CFG.viewH - 20) continue;
+    // Direction from the player to the wolf, in screen angles: north is up,
+    // east is right, so the world delta maps straight onto the screen.
     const a = Math.atan2(w.y - p.y, w.x - p.x);
+    let cx;
+    let cy;
+    if (s) {
+      cx = Math.max(26, Math.min(CFG.viewW - 26, s.x));
+      cy = Math.max(26, Math.min(CFG.viewH - 26, s.y));
+    } else {
+      cx = Math.max(26, Math.min(CFG.viewW - 26, CFG.viewW / 2 + Math.cos(a) * 620));
+      cy = Math.max(26, Math.min(CFG.viewH - 26, CFG.viewH / 2 + Math.sin(a) * 370));
+    }
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(a);
@@ -432,6 +532,7 @@ function drawEdgeArrows(ctx, state, cam) {
   }
 }
 
+// ---- HUD (unchanged from the 2D game: same panels, same words) ------------
 function drawHud(ctx, state) {
   const p = state.player;
   const W = CFG.viewW;
@@ -479,9 +580,17 @@ function drawHud(ctx, state) {
     ctx.font = '10px system-ui, sans-serif';
     ctx.fillText(name, x + 31, 70);
   });
-  // Bottom-left: recent messages
+  // Bottom-left: recent messages, on a dark pill so they read over water
+  // and sand as well as over grass.
   ctx.textAlign = 'left';
   ctx.font = '13px system-ui, sans-serif';
+  let logW = 0;
+  for (const line of state.log) logW = Math.max(logW, ctx.measureText(line).width);
+  if (state.log.length) {
+    ctx.fillStyle = 'rgba(12, 16, 24, 0.55)';
+    roundRect(ctx, 12, CFG.viewH - 64 - (state.log.length - 1) * 20 - 8, logW + 20, state.log.length * 20 + 12, 9);
+    ctx.fill();
+  }
   state.log.forEach((line, i) => {
     ctx.globalAlpha = 1 - i * 0.22;
     ctx.fillStyle = '#ffffff';
@@ -624,43 +733,47 @@ function drawEnd(ctx, state) {
   ctx.fillText('Press R to play again', W / 2, H / 2 + 74);
 }
 
-export function render(ctx, state) {
+// ---- the frame ---------------------------------------------------------------
+export function render(R, state, dt, snap) {
+  updateLighting(state, dt);
+  updateCamera(state, dt, snap);
+  updateWorld(state);
+  updateRain(state, dt);
+  updateFireflies(state);
+  R.renderer.render(R.scene, R.camera);
+  const hud = R.hudCtx;
+  hud.clearRect(0, 0, CFG.viewW, CFG.viewH);
+  hud.drawImage(R.renderer.domElement, 0, 0);
+  drawParticles(hud, state);
+  drawFloaters(hud, state);
+  drawWorldBars(hud, state);
+  drawEdgeArrows(hud, state);
+  drawHud(hud, state);
+  if (state.craftOpen) drawCraftMenu(hud, state);
+  if (state.helpOpen) drawHelp(hud, state);
+  if (state.won || state.lost) drawEnd(hud, state);
+}
+
+// ---- mouse aiming: screen point to a point on the terrain --------------------
+const _ray = new THREE.Raycaster();
+const _ndc = new THREE.Vector2();
+
+export function screenToWorld(R, state, sx, sy) {
+  _ndc.set((sx / CFG.viewW) * 2 - 1, -(sy / CFG.viewH) * 2 + 1);
+  _ray.setFromCamera(_ndc, R.camera);
   const p = state.player;
-  const cam = {
-    x0: Math.max(0, Math.min(CFG.worldW - CFG.viewW, p.x - CFG.viewW / 2)),
-    y0: Math.max(0, Math.min(CFG.worldH - CFG.viewH, p.y - CFG.viewH / 2)),
-  };
-  cam.x1 = cam.x0 + CFG.viewW;
-  cam.y1 = cam.y0 + CFG.viewH;
-  const night = isNight(state);
-  const tint = skyTint(state);
-  ctx.save();
-  ctx.clearRect(0, 0, CFG.viewW, CFG.viewH);
-  ctx.translate(-cam.x0, -cam.y0);
-  drawGround(ctx, state, cam);
-  // World objects, roughly sorted by depth.
-  const drawables = [];
-  for (const t of state.trees) drawables.push([t.y, () => drawTree(ctx, t, state.time)]);
-  for (const r of state.rocks) drawables.push([r.y, () => drawRock(ctx, r, state.time)]);
-  for (const b of state.bushes) drawables.push([b.y, () => drawBush(ctx, b, state.time)]);
-  for (const w of state.walls) drawables.push([w.y, () => drawWall(ctx, w)]);
-  for (const f of state.fires) drawables.push([f.y, () => drawFire(ctx, f, state.time)]);
-  for (const d of state.deer) drawables.push([d.y, () => drawDeer(ctx, d, state.time)]);
-  for (const w of state.wolves) drawables.push([w.y, () => drawWolf(ctx, w, state.time, night)]);
-  drawables.push([p.y, () => drawPlayer(ctx, p, state.time)]);
-  drawables.sort((a, b) => a[0] - b[0]);
-  for (const [, fn] of drawables) fn();
-  drawParticles(ctx, state);
-  drawFloaters(ctx, state);
-  drawLighting(ctx, state, cam, night);
-  drawEdgeArrows(ctx, state, cam);
-  ctx.restore();
-  drawNightDarkness(ctx, state, cam);
-  // Sky tint wash over everything, day to dusk.
-  ctx.fillStyle = `rgba(${tint[0]}, ${tint[1]}, ${tint[2]}, ${night ? 0.10 : 0.06})`;
-  ctx.fillRect(0, 0, CFG.viewW, CFG.viewH);
-  drawHud(ctx, state);
-  if (state.craftOpen) drawCraftMenu(ctx, state);
-  if (state.helpOpen) drawHelp(ctx, state);
-  if (state.won || state.lost) drawEnd(ctx, state);
+  const planeY = heightAt(p.x, p.y, state.seed);
+  const o = _ray.ray.origin;
+  const d = _ray.ray.direction;
+  if (Math.abs(d.y) < 1e-6) return { x: p.x, y: p.y };
+  const t = (planeY - o.y) / d.y;
+  if (!isFinite(t) || t <= 0) return { x: p.x, y: p.y };
+  const hx = o.x + d.x * t;
+  const hz = o.z + d.z * t;
+  const h2 = heightAt(hx + CFG.worldW / 2, hz + CFG.worldH / 2, state.seed);
+  const t2 = (h2 - o.y) / d.y;
+  if (isFinite(t2) && t2 > 0) {
+    return { x: o.x + d.x * t2 + CFG.worldW / 2, y: o.z + d.z * t2 + CFG.worldH / 2 };
+  }
+  return { x: hx + CFG.worldW / 2, y: hz + CFG.worldH / 2 };
 }

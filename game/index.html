@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emberfall Isle — a survival game</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #10141c; height: 100%; }
+  body { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+  #wrap { text-align: center; }
+  canvas {
+    width: min(1280px, 96vw);
+    height: auto;
+    aspect-ratio: 1280 / 800;
+    display: block;
+    border-radius: 10px;
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.55);
+    background: #1d4e6b;
+    image-rendering: auto;
+  }
+  #status { color: #c8cdd4; font: 13px system-ui, sans-serif; margin-top: 10px; }
+  #status b { color: #ffe9a8; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="1280" height="800" role="img"
+    aria-label="Emberfall Isle: a top-down survival game. Gather wood, stone and berries by day, craft a campfire, torch, spear and walls, and survive five days against the wolves of the night."></canvas>
+  <div id="status"><b>Emberfall Isle</b> — survive 5 days · WASD move · E gather · C craft · Click strike</div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
